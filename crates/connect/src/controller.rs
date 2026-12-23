@@ -766,10 +766,10 @@ fn unicast(
     let params = receiver_active.get("transport_params").and_then(Value::as_array);
     let legs = constraints.legs.len().min(receiver_constraints.legs.len());
     let mut destinations = Vec::new();
-    for i in 0..legs {
+    for (i, leg) in receiver_constraints.legs.iter().enumerate().take(legs) {
         let active = params.and_then(|p| p.get(i));
         let address = |value: Option<&Value>| value?.as_str()?.parse::<std::net::IpAddr>().ok();
-        let allowed = receiver_constraints.legs[i]
+        let allowed = leg
             .get("interface_ip")
             .and_then(|c| c.values.as_ref())
             .and_then(|values| values.iter().find_map(|v| address(Some(v))));
