@@ -340,7 +340,7 @@ impl Merger {
             restarts: self.restarts,
             strays: self.strays + u64::from(self.candidate.is_some()),
             stale: self.stale,
-            skew: (self.pairs > 0).then(|| Skew {
+            skew: (self.pairs > 0).then_some(Skew {
                 pairs: self.pairs,
                 max_ns: self.max_skew,
                 mean_ns: self.skew_sum as f64 / self.pairs as f64,
