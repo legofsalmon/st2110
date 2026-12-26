@@ -149,6 +149,7 @@ struct Roles {
     overlay: Color32,
     primary: Color32,
     secondary: Color32,
+    tertiary: Color32,
     subtle: Color32,
     strong: Color32,
     control: Color32,
@@ -174,6 +175,7 @@ fn dark() -> egui::Visuals {
             overlay: rgba(c::surface::OVERLAY),
             primary: rgba(c::ink::PRIMARY),
             secondary: rgba(c::ink::SECONDARY),
+            tertiary: rgba(c::ink::TERTIARY),
             subtle: rgba(c::line::SUBTLE),
             strong: rgba(c::line::STRONG),
             control: rgba(c::line::CONTROL),
@@ -201,6 +203,7 @@ fn light() -> egui::Visuals {
             overlay: rgba(c::surface::OVERLAY),
             primary: rgba(c::ink::PRIMARY),
             secondary: rgba(c::ink::SECONDARY),
+            tertiary: rgba(c::ink::TERTIARY),
             subtle: rgba(c::line::SUBTLE),
             strong: rgba(c::line::STRONG),
             control: rgba(c::line::CONTROL),
@@ -270,7 +273,8 @@ fn visuals(mut v: egui::Visuals, r: &Roles) -> egui::Visuals {
     // Under the pointer.
     w.hovered.bg_fill = r.raised_hover;
     w.hovered.weak_bg_fill = r.raised_hover;
-    w.hovered.bg_stroke = Stroke::new(1.0, r.control);
+    // The edge firms under the pointer, as a field's does (design system 0.17.1).
+    w.hovered.bg_stroke = Stroke::new(1.0, r.tertiary);
     w.hovered.fg_stroke = Stroke::new(1.0, r.primary);
     w.hovered.corner_radius = control;
     w.hovered.expansion = 0.0;
