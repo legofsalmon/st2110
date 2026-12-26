@@ -87,7 +87,7 @@ impl Accumulator {
     }
 
     fn spread(&self) -> Option<Spread> {
-        (self.count > 0).then(|| Spread {
+        (self.count > 0).then_some(Spread {
             min: self.min,
             mean: self.sum / self.count as f64,
             max: self.max,
@@ -548,7 +548,7 @@ impl Session {
         match &self.essence {
             Essence::Video { depacketiser, frames } => {
                 let frame_rate =
-                    (frames.periods > 0 && frames.span > 0).then(|| frames.periods as f64 * 1e9 / frames.span as f64);
+                    (frames.periods > 0 && frames.span > 0).then_some(frames.periods as f64 * 1e9 / frames.span as f64);
                 report.video = Some(VideoReport {
                     packets_per_frame: depacketiser.packets_per_frame(),
                     counts: depacketiser.counts(),

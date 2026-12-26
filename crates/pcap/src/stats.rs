@@ -40,7 +40,7 @@ impl Accumulator {
     }
 
     pub(crate) fn stats(&self) -> Option<Stats> {
-        (self.count > 0).then(|| Stats {
+        (self.count > 0).then_some(Stats {
             count: self.count,
             min: self.min,
             max: self.max,
