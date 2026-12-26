@@ -213,7 +213,7 @@ Registry: http://registry.example:8080
 Ctrl-C stops the router.
 ```
 
-- A lit crosspoint is the Sender a Receiver takes now. A plain one can be taken: click it and the Receiver switches at once. A hatched one cannot, by transport, format or BCP-004-01 capabilities, and clicking it says why.
+- A lit crosspoint is the Sender a Receiver takes now. A plain one can be taken: the first click arms it (it turns red with a question mark, and the line above the grid says what the next click does), and a second click on it within 3 seconds switches the Receiver. A second click sooner than 0.4 seconds is taken as the same click; Esc, the time running out, or moving to anything else lets it go. With Check only on, a click checks at once, as it connects nothing. A hatched one cannot, by transport, format or BCP-004-01 capabilities, and clicking it says why.
 - In Salvo mode, clicks arm crosspoints (and Off, to disconnect), and Take switches them together at one PTP time, `--lead` seconds ahead. Check only plans and checks them without sending anything.
 - Where the registry's Receivers give BCP-002-01 groups, With its group takes the rest of a Receiver's group with each click or salvo, as `st2110 connect --group` does, such as a monitor's audio with its video; each crosspoint's label says so. It is off until turned on, and then kept in the browser. What of a group is left as it is shows in the log with why.
 - The connections are made by this command, exactly as `st2110 connect` makes them: checked against each Receiver's constraints and capabilities first, rolled back when one fails, and checked on each `/active` endpoint and in the registry after. Each outcome, with its problems and notes, is listed under the grid.

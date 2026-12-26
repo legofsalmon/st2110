@@ -4707,7 +4707,10 @@ td.cell { padding: var(--ds-space-half); }
    design system's states, set by attributes. Hover and pressed are a raised
    control's. data-armed="true" (with aria-pressed, which a screen reader
    hears) is held for the salvo: amber with a diamond, as the next Take is
-   what goes out. aria-busy="true" is being taken: amber at once, no second
+   what goes out. data-armed="take" is Take on click's armed crosspoint: the
+   next click on it goes to a live output, so it is drawn as the design
+   system's armed button is, filled bad, with a question mark for the
+   question its label asks. aria-busy="true" is being taken: amber at once, no second
    press, and a pulse once the take has run timing.wait. Taking now is green
    with a dot. Each colour has a shape with it, so none is told by colour
    alone. */
@@ -4718,6 +4721,8 @@ td.cell { padding: var(--ds-space-half); }
 .cell button.live::after { content: "●"; }
 .cell button[data-armed="true"], .cell button[aria-busy="true"] { background: var(--armed); border-color: var(--armed); color: var(--armed-ink); }
 .cell button[data-armed="true"]:not(.off)::after, .cell button[aria-busy="true"]:not(.off)::after { content: "◆"; }
+.cell button[data-armed="take"] { background: var(--bad); border-color: var(--bad); color: var(--ds-bad-on); }
+.cell button[data-armed="take"]:not(.off)::after { content: "?"; }
 .cell button[aria-busy="true"] { cursor: progress; pointer-events: none; animation: ds-pulse var(--ds-motion-cycle-pulse) var(--ds-ease-standard) var(--ds-timing-wait) infinite; }
 .cell button.unfit { background: repeating-linear-gradient(45deg, transparent 0 4px, var(--line) 4px 6px); cursor: help; }
 .cell button.na { background: transparent; border-color: transparent; cursor: default; visibility: hidden; }
@@ -4727,7 +4732,7 @@ tr.hover th.dst, th.src.hover { color: var(--accent-ink); }
 tr.hover td.cell, td.cell.hover { background: var(--cross); }
 .legend { display: flex; flex-wrap: wrap; gap: var(--ds-space-2) var(--ds-space-4); margin: var(--ds-space-3) var(--ds-space-4); color: var(--dim); font: var(--ds-text-caption); }
 .legend i { display: inline-block; width: var(--ds-space-3); height: var(--ds-space-3); border-radius: calc(var(--ds-radius-control) / 2); vertical-align: -2px; margin-right: var(--ds-space-1); background: var(--fit); border: var(--ds-space-hairline) solid var(--line); }
-.legend i.live { background: var(--live); } .legend i.armed { background: var(--armed); }
+.legend i.live { background: var(--live); } .legend i.armed { background: var(--armed); } .legend i.arming { background: var(--bad); border-color: var(--bad); }
 .legend i.unfit { background: repeating-linear-gradient(45deg, transparent 0 3px, var(--dim) 3px 4px); }
 section.log { margin: var(--ds-space-1) var(--ds-space-4) var(--ds-space-6); }
 section.log h2 { color: var(--dim); margin: var(--ds-space-3) 0 var(--ds-space-2); }
@@ -4842,12 +4847,12 @@ pre.sdp { font: var(--ds-text-code); background: var(--bg); border: var(--ds-spa
 <div class="toolbar">
   <div class="ds-seg" role="group" aria-label="Level" id="levels"></div>
   <div class="ds-seg" role="group" aria-label="Mode">
-    <button id="mode-take" aria-pressed="true" title="Each click on a crosspoint connects it at once">Take on click</button>
+    <button id="mode-take" aria-pressed="true" title="Click a crosspoint to arm it, and click it again within 3 s to connect it">Take on click</button>
     <button id="mode-salvo" aria-pressed="false" title="Arm several crosspoints, then take them together at one PTP time">Salvo</button>
   </div>
   <button id="fire" class="ds-btn ds-btn--primary" hidden>Take</button>
   <button id="clear" class="ds-btn" title="Release every armed crosspoint (Esc)" hidden>Clear</button>
-  <span id="mode-hint" class="hint"></span>
+  <span id="mode-hint" class="hint" role="status"></span>
   <label class="ds-switch" title="Check each connection against the Receiver, and connect nothing"><input type="checkbox" role="switch" id="dry"> Check only</label>
   <label class="ds-switch" id="group-switch" title="Take the rest of a receiver's group with it, such as a monitor's audio with its video, from the source's group (BCP-002-01)" hidden><input type="checkbox" role="switch" id="group"> With its group</label>
   <label class="ds-switch" title="Receive each source's stream on this machine to show its picture or sound"><input type="checkbox" role="switch" id="live"> Live previews</label>
@@ -4866,7 +4871,8 @@ pre.sdp { font: var(--ds-text-code); background: var(--bg); border: var(--ds-spa
   <span><i class="live"></i>taking now</span>
   <span><i></i>can take</span>
   <span><i class="unfit"></i>cannot take (click for why)</span>
-  <span><i class="armed"></i>armed for the salvo</span>
+  <span id="legend-take"><i class="arming"></i>armed: click again to take</span>
+  <span id="legend-salvo" hidden><i class="armed"></i>armed for the salvo</span>
 </div>
 <section id="maps" class="maps" aria-labelledby="maps-head" hidden>
   <div class="sources-head"><h2 class="label" id="maps-head">Channel maps</h2><small>Which input channel each output channel of a Device takes (IS-08)</small></div>
@@ -4904,6 +4910,9 @@ let state = null;          // the registry, as /api/state last answered
 let level = "all";         // the format shown, or every one
 let salvo = false;         // whether clicks arm crosspoints rather than take them
 const armed = new Map();   // receiver id -> sender id, or null to disconnect
+const ARM_MS = 3000;       // the design system's timing.arm: how long an armed press waits
+const SETTLE_MS = 400;     // its timing.settle: a second press sooner than this is the same press
+let takeArm = null;        // Take on click's armed crosspoint: { key, receiver, sender, at, timer }
 const busy = new Set();    // receiver ids being switched
 let reading = false;
 let taking = false;
@@ -5176,33 +5185,46 @@ function render() {
     columns.forEach((s, c) => {
       // The hover says what a click does in this mode, and the state it is in.
       const isArmed = armed.has(r.id) && armed.get(r.id) === s.id;
+      const key = cellKey(r.id, s.id);
+      const arming = isTakeArmed(key);
       let kind = "fit", label = salvo
         ? (isArmed ? `${name(r)} from ${name(s)}, armed for the salvo: click to release` : `Arm ${name(r)} from ${name(s)}${withGroup(r)} for the salvo`)
-        : `${$("dry").checked ? "Check" : "Connect"} ${name(r)} to ${name(s)}${withGroup(r)}: click to ${$("dry").checked ? "check" : "take"} now`;
+        : $("dry").checked ? `Check ${name(r)} to ${name(s)}${withGroup(r)}: click to check now`
+        : arming ? `Connect ${name(r)} to ${name(s)}${withGroup(r)}? Click again to take`
+        : `Connect ${name(r)} to ${name(s)}${withGroup(r)}: click to arm, again to take`;
       if (r.current === s.i) { kind = "live"; label = `${name(r)} is taking ${name(s)}`; }
       else if (s.format && r.format && s.format !== r.format) { kind = "na"; label = ""; }
       else if (!fits.has(s.i)) { kind = "unfit"; label = `${name(r)} cannot take ${name(s)}: click for why`; }
+      if (arming && kind !== "fit") letTakeArmGo();
       const button = el("button", {
-        class: kind, "aria-label": label, title: label,
+        class: kind, "aria-label": label, title: label, "data-key": key,
         onclick: () => click(r, s, kind),
       });
       if (salvo && kind === "fit") button.setAttribute("aria-pressed", String(isArmed));
       if (isArmed) button.dataset.armed = "true";
+      if (arming && kind === "fit") button.dataset.armed = "take";
       if (busy.has(r.id) && (armed.get(r.id) === s.id || pendingTake.get(r.id) === s.id)) button.setAttribute("aria-busy", "true");
       if (kind === "na") button.tabIndex = -1;
       tr.append(el("td", { class: "cell", "data-col": c }, button));
     });
     const takes = r.active && r.sender_id;
     const offArmed = armed.has(r.id) && armed.get(r.id) === null;
+    const offKey = cellKey(r.id, null);
+    const offArming = isTakeArmed(offKey);
+    if (offArming && !takes) letTakeArmGo();
     const offTitle = !takes && !offArmed ? `${name(r)} is not taking a stream`
       : salvo ? (offArmed ? `Disconnecting ${name(r)} is armed for the salvo: click to release` : `Arm disconnecting ${name(r)} for the salvo`)
-      : `${$("dry").checked ? "Check disconnecting" : "Disconnect"} ${name(r)}${withGroup(r)}: click to ${$("dry").checked ? "check" : "take"} now`;
+      : $("dry").checked ? `Check disconnecting ${name(r)}${withGroup(r)}: click to check now`
+      : offArming && takes ? `Disconnect ${name(r)}${withGroup(r)}? Click again to take`
+      : `Disconnect ${name(r)}${withGroup(r)}: click to arm, again to take`;
     const off = el("button", {
-      class: "off", text: "off", title: offTitle, "aria-label": `Disconnect ${name(r)}`,
+      class: "off", text: "off", title: offTitle, "aria-label": offArming && takes ? `Disconnect ${name(r)}? Click again to take` : `Disconnect ${name(r)}`,
+      "data-key": offKey,
       onclick: () => click(r, null, takes ? "fit" : "idle"),
     });
     if (salvo && (takes || offArmed)) off.setAttribute("aria-pressed", String(offArmed));
     if (offArmed) off.dataset.armed = "true";
+    if (offArming && takes) off.dataset.armed = "take";
     if (busy.has(r.id) && pendingTake.get(r.id) === null) off.setAttribute("aria-busy", "true");
     if (!takes && !offArmed) off.disabled = true;
     tr.append(el("td", { class: "cell" }, off));
@@ -5216,8 +5238,22 @@ function render() {
   const table = el("table", {}, el("thead", {}, head), body);
   table.addEventListener("mouseover", (e) => crosshair(e.target.closest("td.cell, th.src"), table));
   table.addEventListener("mouseleave", () => crosshair(null, table));
+  // Leaving the armed crosspoint lets it go: the mouse going, or focus moving to
+  // another control. A finger lifting is not leaving (touch "leaves" after every
+  // tap), and the grid being drawn again is not either.
+  table.addEventListener("pointerout", (e) => {
+    if (e.pointerType === "mouse" && takeArm && e.target.dataset && e.target.dataset.key === takeArm.key && !e.target.contains(e.relatedTarget)) disarmTake();
+  });
+  table.addEventListener("focusout", (e) => {
+    if (takeArm && e.target.dataset && e.target.dataset.key === takeArm.key && e.relatedTarget) disarmTake();
+  });
+  // Enter or Space held down is one press, not a take after the arm.
+  table.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.repeat) e.preventDefault(); });
+  // The grid is drawn afresh on every read, so the crosspoint that had focus gets it back.
+  const had = document.activeElement && $("grid").contains(document.activeElement) ? document.activeElement.dataset.key : null;
   $("grid").className = "";
   $("grid").replaceChildren(table);
+  if (had) { const again = [...table.querySelectorAll("button[data-key]")].find((b) => b.dataset.key === had); if (again) again.focus(); }
   renderSalvo();
   showLive();
 }
@@ -5232,11 +5268,41 @@ function crosshair(cell, table) {
 
 const pendingTake = new Map();
 
+// Take on click arms first, as the design system's "Undo, or arm" asks of what
+// goes straight to a live output: the first click on a crosspoint arms it, turns it
+// red with a question mark and says what the next click does; a second click on it
+// within timing.arm takes it. A second click sooner than timing.settle is the same
+// press (a double-click, a bounce), and is not taken. The timer, another crosspoint,
+// Escape, the mouse leaving it, focus moving on, Check only or Salvo let it go. With
+// Check only nothing connects, so a click checks at once.
+const cellKey = (receiver, sender) => `${receiver} ${sender || "off"}`;
+const isTakeArmed = (key) => !salvo && !$("dry").checked && takeArm !== null && takeArm.key === key;
+
+function armTake(receiver, sender) {
+  letTakeArmGo();
+  const key = cellKey(receiver.id, sender ? sender.id : null);
+  takeArm = { key, receiver, sender, at: performance.now(), timer: setTimeout(disarmTake, ARM_MS) };
+  render();
+}
+
+// Lets the armed crosspoint go without drawing the grid again, for render() itself.
+function letTakeArmGo() {
+  if (!takeArm) return;
+  clearTimeout(takeArm.timer);
+  takeArm = null;
+}
+
+function disarmTake() {
+  if (!takeArm) return;
+  letTakeArmGo();
+  render();
+}
+
 async function click(receiver, sender, kind) {
   if (kind === "na" || kind === "idle" && !salvo) return;
-  if (kind === "unfit") return explain(receiver, sender);
+  if (kind === "unfit") { disarmTake(); return explain(receiver, sender); }
   $("info").hidden = true;
-  if (kind === "live" && !salvo) return;
+  if (kind === "live" && !salvo) { disarmTake(); return; }
   const senderId = sender ? sender.id : null;
   if (salvo) {
     if (armed.has(receiver.id) && armed.get(receiver.id) === senderId) armed.delete(receiver.id);
@@ -5245,6 +5311,12 @@ async function click(receiver, sender, kind) {
     render();
     return;
   }
+  if (taking) return;
+  if (!$("dry").checked) {
+    if (!isTakeArmed(cellKey(receiver.id, senderId))) return armTake(receiver, sender);
+    if (performance.now() - takeArm.at < SETTLE_MS) return;
+  }
+  letTakeArmGo();
   await take([{ receiver: receiver.id, sender: senderId }]);
 }
 
@@ -5305,9 +5377,14 @@ function renderSalvo() {
   $("fire").textContent = armed.size > 1 ? `${verb} ${armed.size} together` : `${verb} ${armed.size || ""}`.trim();
   $("fire").title = dry ? "Check each armed crosspoint against its Receiver, and connect nothing"
     : armed.size > 1 ? `They switch together at one PTP time, ${lead} s after they are sent` : "";
+  $("legend-take").hidden = salvo || dry;
+  $("legend-salvo").hidden = !salvo;
+  const arm = !salvo && !dry && takeArm;
   $("mode-hint").textContent = salvo
     ? (dry ? "Arm, then Check: nothing connects" : "Click crosspoints to arm, then Take")
-    : (dry ? "Each click checks: nothing connects" : "Each click connects at once");
+    : dry ? "Each click checks: nothing connects"
+    : arm ? (arm.sender ? `Click again to connect ${name(arm.receiver)} to ${name(arm.sender)}` : `Click again to disconnect ${name(arm.receiver)}`)
+    : "Click a crosspoint to arm it, again to take";
 }
 
 // What is armed for a salvo is kept in this browser, per registry, so that a reload
@@ -5644,7 +5721,6 @@ function showDetailsMonitor() {
 // on, reach a live output, so they arm first: the button turns red and says what
 // the next press does, and the arm time, leaving the button or Escape lets it go.
 // Starting happens at once. Check only checks the change and makes none.
-const ARM_MS = 3000;   // the design system's timing.arm
 let sendArm = null;    // the armed button and its timer
 let sending = false;   // a change is on its way
 
@@ -5716,9 +5792,10 @@ function renderSending(d) {
         disarmSend();
         b.dataset.armed = "true";
         b.firstChild.textContent = armed;
-        sendArm = { button: b, timer: setTimeout(disarmSend, ARM_MS) };
+        sendArm = { button: b, at: performance.now(), timer: setTimeout(disarmSend, ARM_MS) };
         return;
       }
+      if (sendArm && sendArm.button === b && performance.now() - sendArm.at < SETTLE_MS) return;
       disarmSend();
       act(b);
     });
@@ -6103,9 +6180,10 @@ function armMap(button, armedText, act) {
       button.dataset.armed = "true";
       button.dataset.was = button.firstChild.textContent;
       button.firstChild.textContent = armedText;
-      mapArm = { button, timer: setTimeout(disarmMap, ARM_MS) };
+      mapArm = { button, at: performance.now(), timer: setTimeout(disarmMap, ARM_MS) };
       return;
     }
+    if (mapArm && mapArm.button === button && performance.now() - mapArm.at < SETTLE_MS) return;
     disarmMap();
     act();
   });
@@ -6173,7 +6251,7 @@ $("live").onchange = () => {
 setInterval(watch, 3000);
 setInterval(poll, 500);
 
-$("dry").onchange = () => { disarmSend(); disarmMap(); renderSalvo(); render(); sendLabels(); };
+$("dry").onchange = () => { disarmSend(); disarmMap(); letTakeArmGo(); renderSalvo(); render(); sendLabels(); };
 // Off until turned on, and then kept in this browser: it reaches more outputs than the one clicked.
 try { $("group").checked = localStorage.getItem("st2110-router-group") === "on"; } catch (_) { /* not kept */ }
 $("group").onchange = () => {
@@ -6181,12 +6259,13 @@ $("group").onchange = () => {
   render();
 };
 $("mode-take").onclick = () => { salvo = false; armed.clear(); render(); renderSalvo(); };
-$("mode-salvo").onclick = () => { salvo = true; render(); renderSalvo(); };
+$("mode-salvo").onclick = () => { salvo = true; letTakeArmGo(); render(); renderSalvo(); };
 $("clear").onclick = () => { armed.clear(); render(); renderSalvo(); };
 $("fire").onclick = () => take([...armed].map(([receiver, sender]) => ({ receiver, sender })));
 $("refresh").onclick = () => read();
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && salvo) { armed.clear(); render(); renderSalvo(); }
+  if (e.key === "Escape" && takeArm) disarmTake();
 });
 renderSalvo();
 read();
